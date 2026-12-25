@@ -97,7 +97,7 @@ mount -o loop "$IMG" "$MOUNT_DST" || die "挂载新镜像失败"
 
 # 4) rsync 根子树（保留权限/硬链接/xattr/ACL）
 #    ⚠️ 底包是 btrfs，每个文件/目录都带 `btrfs.compression` 这类**专有 xattr**，
-#       拷到 ext4 上必然 lsetxattr EOPNOTSUPP，rsync 于是以 rc=23 结束（实跑就是被这个判死的）。
+#       拷到 ext4 上必然 lsetxattr/fsetxattr EOPNOTSUPP，rsync 于是以 rc=23 结束（实跑就是被这个判死的）。
 #       内容其实都拷好了，所以这里只容忍「xattr Operation not supported」，其它错误照样失败。
 log "rsync Frame userspace → 我们的镜像"
 RSYNC_LOG="$SRC_DIR/lay-rsync.log"
@@ -110,13 +110,13 @@ rc="$?"
 set -e
 if [[ "$rc" -ne 0 ]]; then
   others="$(grep -E '^rsync:' "$RSYNC_LOG" 2>/dev/null \
-    | grep -vE 'lsetxattr\(.*\) failed: Operation not supported' | head -10 || true)"
+    | grep -vE '(l|f)?setxattr\(.*\) failed: Operation not supported' | head -10 || true)"
   if [[ -n "$others" ]]; then
     printf '%s\n' "$others" | sed 's/^/    /' >&2
     tail -20 "$RSYNC_LOG" | sed 's/^/    /' >&2
     die "rsync 失败（rc=$rc）：见上面的错误"
   fi
-  dropped="$(grep -cE 'lsetxattr\(.*\) failed: Operation not supported' "$RSYNC_LOG" 2>/dev/null || echo 0)"
+  dropped="$(grep -cE '(l|f)?setxattr\(.*\) failed: Operation not supported' "$RSYNC_LOG" 2>/dev/null || echo 0)"
   warn "rsync rc=$rc：只丢了 $dropped 个 btrfs 专有 xattr（ext4 不支持，无害），内容已拷完，继续"
 fi
 
