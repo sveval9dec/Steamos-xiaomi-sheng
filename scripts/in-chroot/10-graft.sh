@@ -1651,7 +1651,7 @@ if [[ "${BUILD_KDE_MONITOR:-1}" == "1" ]]; then
       if ! cmake -S "$_dir" -B "${_dir}.build" -G Ninja \
             -DCMAKE_INSTALL_PREFIX=/usr \
             -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_TESTING=OFF -DBUILD_QCH=OFF -DBUILD_EXAMPLES=OFF >"$_logf" 2>&1; then
+            -DBUILD_TESTING=OFF -DBUILD_QCH=OFF -DBUILD_EXAMPLES=OFF "${@:4}" >"$_logf" 2>&1; then
         warn "    └─ cmake 配置失败，日志尾部："
         tail -25 "$_logf" | sed 's/^/        /'
         return 1
@@ -1696,6 +1696,21 @@ if [[ "${BUILD_KDE_MONITOR:-1}" == "1" ]]; then
       "https://download.kde.org/stable/plasma/6.2.5/plasma-systemmonitor-6.2.5.tar.xz" \
       "plasma-systemmonitor-6.2.5"
 
+    # ④ ModemManagerQt 6.14（底包只有 6.1.0，而 plasma-nm 6.2.5 的 CMake 要求 KF6 >= 6.5）
+    kde_build modemmanager-qt \
+      "https://download.kde.org/stable/frameworks/6.14/modemmanager-qt-6.14.0.tar.xz" \
+      "modemmanager-qt-6.14.0"
+
+    # ⑤ plasma-nm 6.2.5 —— 桌面托盘 Wi-Fi/网络图标 + 系统设置「网络」KCM。
+    #    底包（Steam Frame）没带 plasma-nm：托盘里没有 WiFi 图标、系统设置也没有 Wi-Fi 页面，
+    #    之前只能 nmcli 连。这里与底包 Plasma 6.2.5 同版本源码编译补回。
+    #    关掉 OpenConnect VPN 插件（需要 QtWebEngine，与桌面 Wi-Fi 无关）。
+    #    依赖：KF6 6.14 / Qt6 / libnm / QCoro6 / Qca-qt6 / plasma-workspace（镜像内已齐）。
+    kde_build plasma-nm \
+      "https://download.kde.org/stable/plasma/6.2.5/plasma-nm-6.2.5.tar.xz" \
+      "plasma-nm-6.2.5" \
+      -DBUILD_OPENCONNECT=OFF
+
     ldconfig 2>/dev/null || true
 
     # 收尾：把纯构建工具删掉（编译链不需要跟着镜像走；只删这三个最保险的）
@@ -1712,6 +1727,11 @@ if [[ "${BUILD_KDE_MONITOR:-1}" == "1" ]]; then
       log "    ✓ libKF6NetworkManagerQt 已就位（ksystemstats 的网络项）"
     else
       warn "    ✗ 缺 libKF6NetworkManagerQt（系统监视器里网络项无数据）"
+    fi
+    if find /usr/lib /usr/lib64 -maxdepth 5 -name 'org.kde.plasma.networkmanagement.so' 2>/dev/null | grep -q .; then
+      log "    ✓ plasma-nm applet 已就位（KDE 托盘 WiFi 图标 + 系统设置网络页）"
+    else
+      warn "    ✗ plasma-nm applet 未安装（桌面仍无 WiFi 图标，可用 nmcli 连接）"
     fi
     exit 0
   ) 2>&1 | sed 's/^/[kde] /' || warn "自编 KDE 组件这一段失败（不影响出图）"
